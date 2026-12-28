@@ -54,17 +54,15 @@ export class MiniSignal<T extends any[] = any[], S = never> {
     if (node == null) return false;
     this._dispatching = true;
 
-    // We know we have at least one node here
-    void node.fn(...args);
-    node = node.next;
-
-    while (node != null) {
-      void node.fn(...args);
-      node = node.next;
+    try {
+      do {
+        void node.fn?.(...args);
+        node = node.next;
+      } while (node != null);
+      return true;
+    } finally {
+      this._dispatching = false;
     }
-
-    this._dispatching = false;
-    return true;
   }
 
   /**
@@ -82,17 +80,15 @@ export class MiniSignal<T extends any[] = any[], S = never> {
     if (node == null) return false;
     this._dispatching = true;
 
-    // We know we have at least one node here
-    await node.fn(...args);
-    node = node.next;
-
-    while (node != null) {
-      await node.fn(...args);
-      node = node.next;
+    try {
+      do {
+        await node.fn?.(...args);
+        node = node.next;
+      } while (node != null);
+      return true;
+    } finally {
+      this._dispatching = false;
     }
-
-    this._dispatching = false;
-    return true;
   }
 
   /**
@@ -112,27 +108,25 @@ export class MiniSignal<T extends any[] = any[], S = never> {
     this._dispatching = true;
 
     // Fast Promise.all implementation to avoid creating an array of promises
-    return await new Promise((resolve, reject) => {
+    return await new Promise<boolean>((resolve, reject) => {
       let promisesRunning = 0;
 
       while (node != null) {
         promisesRunning++;
 
-        Promise.resolve(node.fn(...args)) // ensures non-promise values are handled as promises
+        Promise.resolve(node.fn?.(...args)) // ensures non-promise values are handled as promises
           .then(() => {
             promisesRunning--;
             if (node == null && promisesRunning === 0) {
-              this._dispatching = false;
               resolve(true);
             }
           })
-          .catch((err) => {
-            this._dispatching = false;
-            reject(err);
-          });
+          .catch(reject);
 
         node = node.next;
       }
+    }).finally(() => {
+      this._dispatching = false;
     });
   }
 
@@ -182,6 +176,7 @@ export class MiniSignal<T extends any[] = any[], S = never> {
   }
 
   private _destroyNode(node: MiniSignalNode<T>): void {
+    // An in-progress dispatch can still reach this node through a detached listener.
     node.fn = undefined as any;
     node.prev = undefined;
   }
