@@ -196,6 +196,41 @@ describe('MiniSignal', () => {
     });
   });
 
+  describe.each(['dispatch', 'dispatchSerial', 'dispatchParallel'] as const)(
+    '#%s',
+    (method) => {
+      it('allows another dispatch after a listener throws', async () => {
+        const e = new MiniSignal<[]>();
+        const error = new Error('listener failed');
+        const binding = e.add(() => {
+          throw error;
+        });
+        e.add(() => pattern.push('ok'));
+
+        await expect(async () => e[method]()).rejects.toBe(error);
+        e.detach(binding);
+        expect(await e[method]()).toBe(true);
+        expect(pattern).toEqual(['ok']);
+      });
+
+      it.each([false, true])(
+        'skips cleared listeners (self-detach: %s)',
+        async (detachSelf) => {
+          const e = new MiniSignal<[]>();
+          const binding = e.add(() => {
+            if (detachSelf) e.detach(binding);
+            e.detachAll();
+          });
+          e.add(() => pattern.push('detached'));
+
+          expect(await e[method]()).toBe(true);
+          expect(pattern).toEqual([]);
+          expect(await e[method]()).toBe(false);
+        }
+      );
+    }
+  );
+
   describe('#dispatch', () => {
     let e: MiniSignal;
 
@@ -787,6 +822,16 @@ describe('MiniSignal', () => {
   });
 
   describe('#dispatchSerial', () => {
+    it('allows another dispatch after a rejected promise', async () => {
+      const e = new MiniSignal<[]>();
+      const error = new Error('listener failed');
+      const binding = e.add(() => Promise.reject(error));
+
+      await expect(e.dispatchSerial()).rejects.toBe(error);
+      e.detach(binding);
+      expect(await e.dispatchSerial()).toBe(false);
+    });
+
     it('emits to all event listeners in correct order', async () => {
       const e = new MiniSignal<[]>();
       const pattern: string[] = [];
